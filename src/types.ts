@@ -1,23 +1,30 @@
-export type LinkState = 'alive' | 'redirect' | 'forbidden' | 'dead' | 'error'
-export type ScanMode = 'html' | 'browser'
+export const MAX_LINKS = 150
+export const BATCH_SIZE = 4
 
-export interface ScannedLink {
+export type LinkState = 'alive' | 'redirect' | 'forbidden' | 'dead' | 'server' | 'timeout' | 'error'
+
+export interface Link {
   url: string
   text: string
   type: 'internal' | 'external'
+}
+
+export interface CheckResult {
+  url: string
+  state: LinkState
   initialStatus: number | null
   finalStatus: number | null
-  state: LinkState
   redirectTo: string | null
   responseTimeMs: number | null
   error: string | null
 }
 
-export interface ScanResponse {
-  sourceUrl: string
-  scannedAt: string
-  mode: ScanMode
+export interface Extraction {
   total: number
   truncated: boolean
-  links: ScannedLink[]
+  links: Link[]
+}
+
+export interface ScanResponse extends Extraction {
+  links: (Link & CheckResult)[]
 }

@@ -23,6 +23,7 @@ input {
 }
 
 button {
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -139,7 +140,7 @@ button:disabled {
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
   gap: 10px;
   margin: 28px 0;
 }
@@ -230,13 +231,14 @@ tbody tr:last-child td {
   color: #8a6200;
 }
 
+.status--timeout,
 .status--forbidden {
   background: #f5eadc;
   color: #7c521e;
 }
 
 .status--dead,
-.status--error {
+.status--server {
   background: #fde6e6;
   color: #9a3131;
 }
@@ -260,83 +262,5 @@ tbody tr:last-child td {
 
   .summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.mode-picker {
-  margin: 0 0 24px;
-  padding: 0;
-  border: 0;
-}
-
-.mode-picker legend {
-  margin-bottom: 8px;
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.mode-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.mode-option {
-  display: flex;
-  gap: 10px;
-  padding: 14px;
-  border: 1px solid #d9dde2;
-  border-radius: 12px;
-  cursor: pointer;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
-}
-
-.mode-option--active {
-  border-color: #111;
-  box-shadow: 0 0 0 2px rgb(0 0 0 / 7%);
-}
-
-.mode-option input {
-  margin-top: 3px;
-  accent-color: #111;
-}
-
-.mode-option strong,
-.mode-option small {
-  display: block;
-}
-
-.mode-option small {
-  margin-top: 4px;
-  color: #73777f;
-  line-height: 1.4;
-}
-
-.result-title-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.mode-badge {
-  display: inline-flex;
-  border-radius: 999px;
-  padding: 5px 9px;
-  background: #eef0f3;
-  color: #555b64;
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.result-note {
-  margin: 8px 0 0;
-  color: #73777f;
-  font-size: 12px;
-}
-
-@media (max-width: 760px) {
-  .mode-options {
-    grid-template-columns: 1fr;
   }
 }

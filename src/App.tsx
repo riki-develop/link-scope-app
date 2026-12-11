@@ -1,80 +1,89 @@
-import { FormEvent, useMemo, useState } from 'react'
-import type { LinkState, ScanMode, ScanResponse } from './types'
+import { type FormEvent, useMemo, useState } from 'react'
+import { BATCH_SIZE, MAX_LINKS, type CheckResult, type Extraction, type LinkState, type ScanResponse } from './types'
 import { downloadCsv } from './lib/csv'
 
 const STATE_LABEL: Record<LinkState, string> = {
-  alive: 'Alive',
-  redirect: 'Redirect',
-  forbidden: 'Forbidden',
-  dead: 'Dead',
-  error: 'Error',
+  alive: '正常',
+  redirect: '転送',
+  forbidden: 'アクセス制限',
+  dead: 'リンク切れ',
+  server: 'サーバーエラー',
+  timeout: 'タイムアウト',
+  error: '判定不能',
 }
 
-const MODE_DESCRIPTION: Record<ScanMode, string> = {
-  html: 'Fast scan of the HTML returned by the server.',
-  browser: 'Runs Chromium and scans the JavaScript-rendered DOM.',
+class RetryableError extends Error {}
+
+async function post<T>(path: string, body: object, timeout: number): Promise<T> {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeout),
+  })
+  const data = await response.json().catch(() => null)
+  if (!response.ok || !data) {
+    const message = data?.error ?? `検査APIエラー（HTTP ${response.status}）`
+    if (response.status >= 500) throw new RetryableError(message)
+    throw new Error(message)
+  }
+  return data
+}
+
+async function extractPage(url: string) {
+  const request = () => post<Extraction>('/api/scan', { url }, 60000)
+  try {
+    return await request()
+  } catch (error) {
+    if (!(error instanceof TypeError || error instanceof RetryableError)) throw error
+    await new Promise(resolve => setTimeout(resolve, 1000))
+    return request()
+  }
 }
 
 function App() {
   const [targetUrl, setTargetUrl] = useState('')
-  const [mode, setMode] = useState<ScanMode>('html')
   const [result, setResult] = useState<ScanResponse | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [count, setCount] = useState(0)
 
   const summary = useMemo(() => {
     if (!result) return null
-    return result.links.reduce(
-      (acc, link) => {
-        acc[link.state] += 1
-        return acc
-      },
-      { alive: 0, redirect: 0, forbidden: 0, dead: 0, error: 0 },
-    )
+    const counts = { alive: 0, redirect: 0, forbidden: 0, dead: 0, server: 0, timeout: 0, error: 0 }
+    for (const link of result.links) counts[link.state]++
+    return counts
   }, [result])
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
-
     setError('')
     setResult(null)
     setLoading(true)
-
     try {
-      const endpoint = mode === 'browser' ? '/api/scan-browser' : '/api/scan'
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ url: targetUrl }),
-      })
-
-      const text = await response.text()
-
-      if (!text) {
-        throw new Error(
-          `API returned an empty response. HTTP status: ${response.status}`,
-        )
+      const page = await extractPage(targetUrl)
+      setCount(page.links.length)
+      setResult({ ...page, links: [] })
+      for (let i = 0; i < page.links.length; i += BATCH_SIZE) {
+        const batch = page.links.slice(i, i + BATCH_SIZE)
+        const urls = batch.map(link => link.url)
+        let checks: CheckResult[]
+        try {
+          checks = await post<CheckResult[]>('/api/check', { urls }, 15000)
+          if (batch.some((link, index) => checks[index]?.url !== link.url)) throw new Error()
+        } catch {
+          checks = urls.map(url => ({
+            url, state: 'error', error: '検査APIから結果を取得できませんでした。',
+            initialStatus: null, finalStatus: null, responseTimeMs: null, redirectTo: null,
+          }))
+        }
+        const rows = batch.map((link, index) => ({ ...link, ...checks[index] }))
+        setResult(prev => prev && { ...prev, links: [...prev.links, ...rows] })
       }
-
-      let data: ScanResponse & { error?: string }
-
-      try {
-        data = JSON.parse(text)
-      } catch {
-        throw new Error(
-          `API returned invalid JSON. HTTP status: ${response.status}`,
-        )
-      }
-
-      if (!response.ok) {
-        throw new Error(data.error ?? `Scan failed. HTTP ${response.status}`)
-      }
-
-      setResult(data)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unexpected error.')
+      setError(err instanceof DOMException && err.name === 'TimeoutError'
+        ? 'ページの読み込みがタイムアウトしました。'
+        : err instanceof Error ? err.message : 'ページを取得できませんでした。')
     } finally {
       setLoading(false)
     }
@@ -86,38 +95,15 @@ function App() {
         <p className="eyebrow">WEB QA TOOL</p>
         <h1>LinkScope</h1>
         <p className="lead">
-          Scan every link on a webpage and check where it leads.
+          公開ページのURLを入力すると、リンク切れや転送先を確認できます。
         </p>
 
         <form className="scan-form" onSubmit={handleSubmit}>
-          <fieldset className="mode-picker" disabled={loading}>
-            <legend>Scan mode</legend>
-            <div className="mode-options">
-              {(['html', 'browser'] as ScanMode[]).map((scanMode) => (
-                <label
-                  className={`mode-option ${mode === scanMode ? 'mode-option--active' : ''}`}
-                  key={scanMode}
-                >
-                  <input
-                    type="radio"
-                    name="scan-mode"
-                    value={scanMode}
-                    checked={mode === scanMode}
-                    onChange={() => setMode(scanMode)}
-                  />
-                  <span>
-                    <strong>{scanMode === 'html' ? 'HTML' : 'Browser'}</strong>
-                    <small>{MODE_DESCRIPTION[scanMode]}</small>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-
-          <label htmlFor="target-url">Page URL</label>
+          <label htmlFor="target-url">ページURL</label>
           <div className="input-row">
             <input
               id="target-url"
+              disabled={loading}
               type="url"
               required
               placeholder="https://example.com"
@@ -125,11 +111,7 @@ function App() {
               onChange={(event) => setTargetUrl(event.target.value)}
             />
             <button type="submit" disabled={loading}>
-              {loading
-                ? mode === 'browser'
-                  ? 'Rendering…'
-                  : 'Scanning…'
-                : 'Scan'}
+              {loading ? (result ? '検査中…' : '読み込み中…') : 'スキャン'}
             </button>
           </div>
         </form>
@@ -142,25 +124,11 @@ function App() {
           <div className="results-header">
             <div>
               <p className="eyebrow">SCAN RESULT</p>
-              <div className="result-title-row">
-                <h2>{result.total} links found</h2>
-                <span className="mode-badge">
-                  {result.mode === 'browser' ? 'Browser DOM' : 'HTML'}
-                </span>
-              </div>
-              {result.truncated && (
-                <p className="notice">
-                  Only the first 150 unique links were checked.
-                </p>
-              )}
-              {result.mode === 'browser' && (
-                <p className="result-note">
-                  Browser mode preserves URL fragments to match the rendered DOM more closely.
-                </p>
-              )}
+              <h2 aria-live="polite">{result.links.length} / {count} 件を処理{loading ? '中' : '済み'}</h2>
+              {result.truncated && <p className="notice">先頭 {MAX_LINKS} 件が検査対象です。</p>}
             </div>
-            <button className="secondary-button" onClick={() => downloadCsv(result)}>
-              Export CSV
+            <button className="secondary-button" disabled={!result.links.length} onClick={() => downloadCsv(result)}>
+              CSVを保存
             </button>
           </div>
 
@@ -177,11 +145,11 @@ function App() {
             <table>
               <thead>
                 <tr>
-                  <th>Status</th>
+                  <th>判定</th>
                   <th>URL</th>
-                  <th>Type</th>
+                  <th>種別</th>
                   <th>HTTP</th>
-                  <th>Time</th>
+                  <th>応答時間</th>
                 </tr>
               </thead>
               <tbody>
@@ -200,7 +168,7 @@ function App() {
                       {link.redirectTo && <small>→ {link.redirectTo}</small>}
                       {link.error && <small>{link.error}</small>}
                     </td>
-                    <td>{link.type}</td>
+                    <td>{link.type === 'internal' ? '内部' : '外部'}</td>
                     <td>
                       {link.initialStatus ?? '—'}
                       {link.finalStatus &&

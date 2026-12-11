@@ -2,5 +2,7 @@ node_modules
 dist
 .vscode
 .netlify
+.wrangler
+.dev.vars
 .DS_Store
 *.local

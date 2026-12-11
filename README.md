@@ -7,19 +7,19 @@
 | 用途 | 技術 |
 | --- | --- |
 | フロントエンド | React、TypeScript、Vite、SCSS |
-| スキャン API | Netlify Functions |
-| リンクの抽出 | Cheerio（HTML）、Playwright Core と Chromium（Browser） |
-| 開発環境 | Node.js 20.19.0 以上、pnpm |
+| 検査 API | Cloudflare Workers |
+| ページの描画・リンク抽出 | Cloudflare Browser Run、Playwright |
+| 開発環境 | Node.js 24 推奨、pnpm |
 
 ## 使い方
 
-1. `Page URL` に確認したい公開ページの URL を入力します。
-2. `Scan mode` を選び、`Scan` を押します。
-   - **HTML（初期設定）** はサーバーから返された HTML を対象にします。
-   - **Browser** は Chromium で JavaScript を実行した後のページを対象にします。JavaScript で追加されるリンクも確認できます。
-3. 結果一覧でリンク先の HTTP ステータス、リダイレクト先、応答時間を確認します。`Export CSV` で結果を保存できます。
+1. 公開ページの URL を入力し、「スキャン」を押します。
+2. JavaScript の実行後に抽出したリンクを 4 件ずつ検査します。結果は順次表示されます。
+3. HTTP ステータスや転送先を確認し、「CSVを保存」で表示中の結果をダウンロードできます。
 
-重複を除いた先頭 150 件までのリンクを検査します。
+標準ポートの HTTP / HTTPS リンクが対象です。URL の末尾の `#` 以降を除いて重複をまとめ、先頭 150 件まで検査します。ページ内の移動先の有無は検査対象外です。
+
+最終応答が 404 または 410 の場合は「リンク切れ」、500 番台は「サーバーエラー」と表示します。一部の検査に失敗しても取得済みの結果は残ります。
 
 ## ローカルで起動
 
@@ -28,4 +28,6 @@ pnpm install
 pnpm dev
 ```
 
-ブラウザーで `http://localhost:8888` を開きます。スキャンの実行には `netlify/functions` 配下の関数が必要です。現在のリポジトリには関数の実装が含まれていません。
+ターミナルの `Local` に表示された URL を開きます。通常は [http://localhost:5173](http://localhost:5173) です。5173 番が使用中の場合は、Vite が空いているポートを選びます。
+
+Cloudflare へのログインは不要です。初回のスキャン時にはローカル検証用のブラウザーのダウンロードに時間がかかる場合があります。
