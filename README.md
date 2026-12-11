@@ -28,6 +28,6 @@ pnpm install
 pnpm dev
 ```
 
-ターミナルの `Local` に表示された URL を開きます。通常は [http://localhost:5173](http://localhost:5173) です。5173 番が使用中の場合は、Vite が空いているポートを選びます。
+ターミナルの `Local` に表示された URL を開きます。通常は [http://localhost:3000](http://localhost:3000) です。3000 番が使用中の場合は、Vite が空いているポートを選びます。
 
-Cloudflare へのログインは不要です。初回のスキャン時にはローカル検証用のブラウザーのダウンロードに時間がかかる場合があります。
+[Cloudflare](https://dash.cloudflare.com/) へのログインは不要です。初回のスキャン時にはローカル検証用のブラウザーのダウンロードに時間がかかる場合があります。
