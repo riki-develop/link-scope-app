@@ -1,0 +1,37 @@
+{
+  "name": "link-scope-app",
+  "private": true,
+  "version": "0.2.0",
+  "type": "module",
+  "packageManager": "pnpm@10.15.0",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "dev": "netlify dev",
+    "dev:vite": "vite --port 5173 --strictPort",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b --pretty false",
+    "browser:install": "playwright install chromium"
+  },
+  "dependencies": {
+    "@sparticuz/chromium": "143.0.4",
+    "cheerio": "^1.2.0",
+    "playwright-core": "1.57.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8"
+  },
+  "devDependencies": {
+    "@netlify/functions": "^5.3.0",
+    "@types/node": "^24.3.0",
+    "@types/react": "^19.1.10",
+    "@types/react-dom": "^19.1.7",
+    "@vitejs/plugin-react": "^6.0.5",
+    "netlify-cli": "^27.0.1",
+    "playwright": "1.57.0",
+    "sass": "^1.102.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.2.1"
+  }
+}
