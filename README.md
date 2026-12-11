@@ -1,111 +1,31 @@
 # LinkScope
 
-A Web QA tool that scans links on public webpages and checks their HTTP status.
+公開 Web ページに含まれるリンクを抽出し、リンク切れやリダイレクトを確認するツールです。
 
-## Scan modes
+## 技術スタック
 
-### HTML
+| 用途 | 技術 |
+| --- | --- |
+| フロントエンド | React、TypeScript、Vite、SCSS |
+| スキャン API | Netlify Functions |
+| リンクの抽出 | Cheerio（HTML）、Playwright Core と Chromium（Browser） |
+| 開発環境 | Node.js 20.19.0 以上、pnpm |
 
-Fetches the server-returned HTML and extracts `<a href>` links with Cheerio. This is the fast/default mode.
+## 使い方
 
-### Browser
+1. `Page URL` に確認したい公開ページの URL を入力します。
+2. `Scan mode` を選び、`Scan` を押します。
+   - **HTML（初期設定）** はサーバーから返された HTML を対象にします。
+   - **Browser** は Chromium で JavaScript を実行した後のページを対象にします。JavaScript で追加されるリンクも確認できます。
+3. 結果一覧でリンク先の HTTP ステータス、リダイレクト先、応答時間を確認します。`Export CSV` で結果を保存できます。
 
-Launches Chromium with Playwright, executes JavaScript, waits briefly for the rendered page to settle, and extracts links from the resulting DOM.
+重複を除いた先頭 150 件までのリンクを検査します。
 
-Browser mode preserves URL fragments (`#section`) so its unique-link count is closer to this browser-console check:
-
-```js
-new Set([...document.querySelectorAll('a[href]')].map((a) => a.href)).size
-```
-
-## Stack
-
-- React
-- Vite
-- TypeScript
-- SCSS
-- Netlify Functions
-- Cheerio
-- Playwright Core
-- `@sparticuz/chromium` for Netlify
-- pnpm
-
-## Install
-
-This package intentionally does not include a lockfile because Browser mode adds new dependencies to the uploaded project.
-
-Run:
+## ローカルで起動
 
 ```bash
 pnpm install
-```
-
-For reliable local Browser-mode testing, also install the Chromium version matched to Playwright:
-
-```bash
-pnpm browser:install
-```
-
-Commit the newly generated `pnpm-lock.yaml` before deploying to Netlify.
-
-## Local development
-
-```bash
 pnpm dev
 ```
 
-Open:
-
-```text
-http://localhost:8888
-```
-
-Browser mode looks for Chromium in this order:
-
-1. `CHROME_EXECUTABLE_PATH`
-2. Playwright's installed Chromium (recommended)
-3. installed Google Chrome / Chromium / Edge
-
-If Browser mode says Chromium is missing:
-
-```bash
-pnpm browser:install
-```
-
-## Build
-
-```bash
-pnpm build
-```
-
-## Netlify
-
-The HTML and Browser modes use separate functions:
-
-```text
-/api/scan          -> scan.ts
-/api/scan-browser  -> scan-browser.ts
-```
-
-The browser function uses `playwright-core@1.57.0` and `@sparticuz/chromium@143.0.4`. They are deliberately pinned to Chromium 143-era versions for compatibility and Node 20 support.
-
-`netlify.toml` keeps Playwright/Chromium external for the browser function and explicitly includes the Chromium binary files that are loaded at runtime.
-
-## Browser-mode behavior
-
-- JavaScript executes before links are extracted.
-- The function waits 1.5 seconds after `DOMContentLoaded` before reading anchors.
-- URL fragments are preserved in Browser mode.
-- HTML mode continues to remove URL fragments.
-- Up to 150 unique links are health-checked.
-- Link health checking remains HEAD-first with GET fallback.
-
-## Security
-
-Browser mode retains the existing public-network restrictions and also intercepts browser requests. Requests whose hostname resolves to private/non-public addresses are blocked.
-
-This is still an MVP security baseline. A public high-traffic deployment should add rate limiting, quotas, abuse monitoring, and stronger DNS-rebinding protections.
-
-## Important serverless note
-
-Chromium is significantly heavier than the HTML scanner. Browser mode can have a noticeably slower cold start and may approach serverless execution limits on complex pages. If Netlify reports a function-size issue, migrate the Browser function to `@sparticuz/chromium-min` plus an externally hosted Chromium pack.
+ブラウザーで `http://localhost:8888` を開きます。スキャンの実行には `netlify/functions` 配下の関数が必要です。現在のリポジトリには関数の実装が含まれていません。
