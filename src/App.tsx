@@ -106,7 +106,10 @@ export default function App() {
   return (
     <>
       <header>
-        <div className="brand"><span className="mark" aria-hidden="true" />LinkScope</div>
+        <div className="brand">
+          <img src="/favicon.svg" width="36" height="36" alt="" />
+          LinkScope
+        </div>
         <button className="help" onClick={() => help.current?.showModal()}><span aria-hidden="true">?</span>使い方</button>
       </header>
       <main className={result ? 'compact' : ''}>

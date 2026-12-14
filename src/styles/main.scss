@@ -44,14 +44,12 @@ header { padding: 28px 0; }
   letter-spacing: -1px;
   gap: 10px;
 }
-.mark, .chain {
+.chain {
   display: inline-block;
   position: relative;
   width: 36px;
   height: 36px;
-  color: white;
-  background: var(--green);
-  border-radius: 11px;
+  color: #6d8887;
   flex: none;
   &::before, &::after {
     content: '';
@@ -66,7 +64,6 @@ header { padding: 28px 0; }
   }
   &::after { top: 9px; left: 12px; }
 }
-.chain { background: transparent; color: #6d8887; }
 .help {
   gap: 7px;
   font-size: 14px;
