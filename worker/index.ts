@@ -1,5 +1,6 @@
 import { launch, type BrowserWorker } from '@cloudflare/playwright'
-import { BATCH_SIZE, MAX_LINKS, type Link } from '../src/types'
+import { BATCH_SIZE } from '../src/types'
+import { collectLinks } from './extract'
 import { checkLink, publicUrl } from './links'
 
 async function extract(binding: BrowserWorker, target: URL) {
@@ -18,27 +19,12 @@ async function extract(binding: BrowserWorker, target: URL) {
     if (!response?.ok()) {
       return Response.json({ error: `対象ページを取得できませんでした（HTTP ${response?.status() ?? '—'}）。` }, { status: 422 })
     }
-    await page.waitForTimeout(1500)
-    const source = publicUrl(page.url())
-    const anchors = await page.evaluate((limit) => {
-      const links = new Map<string, string>()
-      for (const anchor of document.querySelectorAll<HTMLAnchorElement>('a[href]')) {
-        if (!['http:', 'https:'].includes(anchor.protocol)) continue
-        const href = anchor.href.split('#')[0]
-        if (!links.has(href)) links.set(href, (anchor.textContent || '').trim().slice(0, 200))
-      }
-      return { total: links.size, entries: [...links].slice(0, limit) }
-    }, MAX_LINKS)
-    const links: Link[] = []
-    for (const [href, text] of anchors.entries) {
-      try {
-        const url = publicUrl(href)
-        links.push({ url: url.href, text, type: url.origin === source.origin ? 'internal' : 'external' })
-      } catch {
-        // Skip non-public destinations.
-      }
-    }
-    return Response.json({ total: anchors.total, links, truncated: anchors.total > MAX_LINKS })
+    return Response.json(await collectLinks(page))
+  } catch (error) {
+    console.error('Page extraction failed', error)
+    const timedOut = error instanceof Error && error.name === 'TimeoutError'
+    const message = timedOut ? '対象ページの読み込みがタイムアウトしました。' : '対象ページを読み込めませんでした。URLや公開状態をご確認ください。'
+    return Response.json({ error: message }, { status: 502 })
   } finally {
     await browser.close().catch(() => {})
   }

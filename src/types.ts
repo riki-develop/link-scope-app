@@ -20,11 +20,14 @@ export interface CheckResult {
 }
 
 export interface Extraction {
-  total: number
+  buttonCount: number
+  missingAnchors: string[]
+  skippedFrames: number
   truncated: boolean
   links: Link[]
 }
 
 export interface ScanResponse extends Extraction {
+  total: number
   links: (Link & CheckResult)[]
 }
