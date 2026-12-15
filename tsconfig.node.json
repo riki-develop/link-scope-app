@@ -7,7 +7,7 @@
     "skipLibCheck": true,
     "strict": true,
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node", "vite/client", "@cloudflare/workers-types"]
   },
   "include": ["vite.config.ts", "worker/**/*.ts"]
 }

@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { launch, type BrowserWorker } from '@cloudflare/playwright'
 import { BATCH_SIZE } from '../src/types'
 import { collectLinks } from './extract'
@@ -30,31 +31,68 @@ async function extract(binding: BrowserWorker, target: URL) {
   }
 }
 
+interface WorkerEnv extends Env {
+  BASIC_AUTH_USER: string
+  BASIC_AUTH_PASSWORD: string
+}
+
+function digest(value: string) {
+  return createHash('sha256').update(value).digest()
+}
+
+function authenticate(request: Request, env: WorkerEnv) {
+  if (!env.BASIC_AUTH_USER || !env.BASIC_AUTH_PASSWORD) {
+    return new Response('Service unavailable', { status: 503 })
+  }
+  const token = request.headers.get('Authorization')?.match(/^Basic +([a-z0-9+/]+=*)$/i)?.[1]
+  const expected = Buffer.from(`${env.BASIC_AUTH_USER}:${env.BASIC_AUTH_PASSWORD}`).toString('base64')
+  if (!token || !timingSafeEqual(digest(token), digest(expected))) {
+    return new Response('Authentication required', {
+      status: 401,
+      headers: { 'WWW-Authenticate': 'Basic realm="LinkScope", charset="UTF-8"' },
+    })
+  }
+}
+
+async function serve(request: Request, env: WorkerEnv): Promise<Response> {
+  const path = new URL(request.url).pathname
+  if (!path.startsWith('/api/')) {
+    const assetsRequest = new Request(request)
+    assetsRequest.headers.delete('Authorization')
+    return env.ASSETS.fetch(assetsRequest)
+  }
+  if (!['/api/scan', '/api/check'].includes(path)) return new Response(null, { status: 404 })
+  if (request.method !== 'POST' || request.headers.get('content-type')?.split(';')[0] !== 'application/json') {
+    return new Response(null, { status: 400 })
+  }
+  let urls: URL[]
+  try {
+    const data = await request.json() as { url?: string, urls?: string[] }
+    const input = path === '/api/scan' ? [data.url] : data.urls
+    if (!Array.isArray(input) || !input.length || input.length > BATCH_SIZE) throw new Error()
+    urls = input.map(value => {
+      if (typeof value !== 'string') throw new Error()
+      return publicUrl(value)
+    })
+  } catch {
+    return Response.json({ error: '公開ページの HTTP / HTTPS URL を指定してください。' }, { status: 400 })
+  }
+  try {
+    if (path === '/api/scan') return await extract(env.BROWSER, urls[0])
+    return Response.json(await Promise.all(urls.map(url => checkLink(url.href))))
+  } catch (error) {
+    console.error(path, error)
+    return Response.json({ error: '検査処理に失敗しました。時間をおいて再度お試しください。' }, { status: 502 })
+  }
+}
+
 export default {
-  async fetch(request: Request, env: { BROWSER: BrowserWorker }) {
-    const path = new URL(request.url).pathname
-    if (!['/api/scan', '/api/check'].includes(path)) return new Response(null, { status: 404 })
-    if (request.method !== 'POST' || request.headers.get('content-type')?.split(';')[0] !== 'application/json') {
-      return new Response(null, { status: 400 })
-    }
-    let urls: URL[]
-    try {
-      const data = await request.json() as { url?: string, urls?: string[] }
-      const input = path === '/api/scan' ? [data.url] : data.urls
-      if (!Array.isArray(input) || !input.length || input.length > BATCH_SIZE) throw new Error()
-      urls = input.map(value => {
-        if (typeof value !== 'string') throw new Error()
-        return publicUrl(value)
-      })
-    } catch {
-      return Response.json({ error: '公開ページの HTTP / HTTPS URL を指定してください。' }, { status: 400 })
-    }
-    try {
-      if (path === '/api/scan') return await extract(env.BROWSER, urls[0])
-      return Response.json(await Promise.all(urls.map(url => checkLink(url.href))))
-    } catch (error) {
-      console.error(path, error)
-      return Response.json({ error: '検査処理に失敗しました。時間をおいて再度お試しください。' }, { status: 502 })
-    }
+  async fetch(request: Request, env: WorkerEnv) {
+    const denied = import.meta.env.DEV ? undefined : authenticate(request, env)
+    const response = denied ?? await serve(request, env)
+    const headers = new Headers(response.headers)
+    headers.set('X-Robots-Tag', 'noindex, nofollow')
+    headers.set('Cache-Control', 'private, no-store')
+    return new Response(response.body, { status: response.status, headers })
   },
 }
