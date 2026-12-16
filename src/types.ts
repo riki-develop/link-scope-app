@@ -1,4 +1,5 @@
-export const MAX_LINKS = 150
+export const MAX_LINKS = 1000
+export const PAGE_SIZE = 150
 export const BATCH_SIZE = 4
 
 export type LinkState = 'alive' | 'redirect' | 'forbidden' | 'dead' | 'server' | 'timeout' | 'error'
@@ -27,7 +28,11 @@ export interface Extraction {
   links: Link[]
 }
 
+export type Scope = 'all' | Link['type']
+export type CheckedLink = Link & CheckResult
+
 export interface ScanResponse extends Extraction {
-  total: number
-  links: (Link & CheckResult)[]
+  scope: Scope
+  source: string
+  checked: CheckedLink[]
 }

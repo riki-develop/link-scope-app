@@ -1,10 +1,10 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { launch, type BrowserWorker } from '@cloudflare/playwright'
-import { BATCH_SIZE } from '../src/types'
+import { BATCH_SIZE, type Scope } from '../src/types'
 import { collectLinks } from './extract'
 import { checkLink, publicUrl } from './links'
 
-async function extract(binding: BrowserWorker, target: URL) {
+async function extract(binding: BrowserWorker, target: URL, scope: Scope) {
   const browser = await launch(binding)
   try {
     const page = await browser.newPage({ serviceWorkers: 'block' })
@@ -20,7 +20,7 @@ async function extract(binding: BrowserWorker, target: URL) {
     if (!response?.ok()) {
       return Response.json({ error: `対象ページを取得できませんでした（HTTP ${response?.status() ?? '—'}）。` }, { status: 422 })
     }
-    return Response.json(await collectLinks(page))
+    return Response.json(await collectLinks(page, scope))
   } catch (error) {
     console.error('Page extraction failed', error)
     const timedOut = error instanceof Error && error.name === 'TimeoutError'
@@ -66,8 +66,15 @@ async function serve(request: Request, env: WorkerEnv): Promise<Response> {
     return new Response(null, { status: 400 })
   }
   let urls: URL[]
+  let scope: Scope = 'all'
   try {
-    const data = await request.json() as { url?: string, urls?: string[] }
+    const data = await request.json() as { url?: string, urls?: string[], scope?: unknown }
+    if (path === '/api/scan' && data.scope !== undefined) {
+      if (data.scope !== 'all' && data.scope !== 'internal' && data.scope !== 'external') {
+        return Response.json({ error: '検査対象が正しくありません。' }, { status: 400 })
+      }
+      scope = data.scope
+    }
     const input = path === '/api/scan' ? [data.url] : data.urls
     if (!Array.isArray(input) || !input.length || input.length > BATCH_SIZE) throw new Error()
     urls = input.map(value => {
@@ -78,7 +85,7 @@ async function serve(request: Request, env: WorkerEnv): Promise<Response> {
     return Response.json({ error: '公開ページの HTTP / HTTPS URL を指定してください。' }, { status: 400 })
   }
   try {
-    if (path === '/api/scan') return await extract(env.BROWSER, urls[0])
+    if (path === '/api/scan') return await extract(env.BROWSER, urls[0], scope)
     return Response.json(await Promise.all(urls.map(url => checkLink(url.href))))
   } catch (error) {
     console.error(path, error)

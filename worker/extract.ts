@@ -1,9 +1,9 @@
 import type { Page } from '@cloudflare/playwright'
-import { MAX_LINKS, type Extraction, type Link } from '../src/types'
+import { MAX_LINKS, type Extraction, type Link, type Scope } from '../src/types'
 import { publicUrl } from './links'
 
 // Runs in the rendered document. Never click buttons or evaluate handler code.
-export function readDocument(limit: number) {
+export function readDocument({ limit, origin, scope }: { limit: number, origin: string, scope: Scope }) {
   const links = new Map<string, string>()
   const missing = new Set<string>()
   const roots: (Document | ShadowRoot)[] = [document]
@@ -31,6 +31,9 @@ export function readDocument(limit: number) {
         continue
       }
       if (!['https:', 'http:'].includes(target.protocol)) continue
+      if (target.port || target.username || target.password) continue
+      const type = target.origin === origin ? 'internal' : 'external'
+      if (scope !== 'all' && type !== scope) continue
       const hash = target.hash.slice(1)
       target.hash = ''
       if (hash && target.href === currentPage && !/^(?:top$|[!/]|:~:)/i.test(hash)) {
@@ -49,7 +52,7 @@ export function readDocument(limit: number) {
   return { entries: [...links], missing: [...missing], buttonCount }
 }
 
-export async function collectLinks(page: Page): Promise<Extraction> {
+export async function collectLinks(page: Page, scope: Scope = 'all'): Promise<Extraction> {
   // Give hydration and lazy content a bounded window, even on infinite feeds.
   await page.evaluate(async () => {
     const start = Date.now()
@@ -73,7 +76,9 @@ export async function collectLinks(page: Page): Promise<Extraction> {
   const links = new Map<string, Link>()
   const missing = new Set<string>()
   const frames = page.frames()
-  const documents = await Promise.allSettled(frames.map(frame => frame.evaluate(readDocument, MAX_LINKS)))
+  // Apply the scope before limiting each frame so internal links cannot crowd out external ones.
+  const options = { limit: MAX_LINKS, origin: source.origin, scope }
+  const documents = await Promise.allSettled(frames.map(frame => frame.evaluate(readDocument, options)))
   let skippedFrames = 0
   let buttonCount = 0
   for (const [index, result] of documents.entries()) {

@@ -1,11 +1,11 @@
-import type { ScanResponse } from '../types'
+import type { CheckedLink } from '../types'
 
 const escapeCsv = (value: unknown) => {
   const text = String(value ?? '')
   return `"${text.replaceAll('"', '""')}"`
 }
 
-export function downloadCsv(result: ScanResponse) {
+export function downloadCsv(links: CheckedLink[]) {
   const rows = [
     [
       'URL',
@@ -18,7 +18,7 @@ export function downloadCsv(result: ScanResponse) {
       'Response Time (ms)',
       'Error',
     ],
-    ...result.links.map((link) => [
+    ...links.map((link) => [
       link.url,
       link.text,
       link.type,

@@ -1,4 +1,4 @@
-import { BATCH_SIZE, type CheckResult, type Extraction, type ScanResponse } from '../types'
+import { BATCH_SIZE, PAGE_SIZE, type Scope, type CheckedLink, type CheckResult, type Extraction, type ScanResponse } from '../types'
 
 class TemporaryFailure extends Error {}
 class LoginRequired extends Error {}
@@ -33,8 +33,12 @@ async function post<T>(path: string, body: object, timeout: number, signal: Abor
   }
 }
 
-export async function scan(url: string, signal: AbortSignal, update: (result: ScanResponse) => void) {
-  const extract = () => post<Extraction>('/api/scan', { url }, 60000, signal)
+export function needsReview(link: CheckedLink) {
+  return link.state !== 'alive' && link.state !== 'redirect'
+}
+
+export async function extractPage(url: string, scope: Scope, signal: AbortSignal): Promise<ScanResponse> {
+  const extract = () => post<Extraction>('/api/scan', { url, scope }, 60000, signal)
   let page: Extraction
   try {
     page = await extract()
@@ -44,11 +48,26 @@ export async function scan(url: string, signal: AbortSignal, update: (result: Sc
     signal.throwIfAborted()
     page = await extract()
   }
-  let result: ScanResponse = { ...page, total: page.links.length, links: [] }
-  update(result)
-  for (let i = 0; i < page.links.length; i += BATCH_SIZE) {
+  return { ...page, source: url, scope, checked: [] }
+}
+
+export type Action = 'next' | 'all' | 'retry'
+export interface Progress { done: number, total: number }
+
+export async function checkLinks(
+  result: ScanResponse, action: Action, signal: AbortSignal,
+  update: (result: ScanResponse, progress: Progress) => void,
+) {
+  // Normal runs always extend the checked prefix. A retry replaces rows in place.
+  const start = result.checked.length
+  const pending = action === 'retry'
+    ? result.checked.filter(needsReview)
+    : result.links.slice(start, action === 'next' ? start + PAGE_SIZE : undefined)
+  const checked = new Map(result.checked.map(link => [link.url, link]))
+  update(result, { done: 0, total: pending.length })
+  for (let i = 0; i < pending.length; i += BATCH_SIZE) {
     signal.throwIfAborted()
-    const batch = page.links.slice(i, i + BATCH_SIZE)
+    const batch = pending.slice(i, i + BATCH_SIZE)
     const urls = batch.map(link => link.url)
     let checks: CheckResult[]
     try {
@@ -62,8 +81,8 @@ export async function scan(url: string, signal: AbortSignal, update: (result: Sc
         initialStatus: null, finalStatus: null, responseTimeMs: null, redirectTo: null,
       }))
     }
-    const rows = batch.map((link, index) => ({ ...link, ...checks[index] }))
-    result = { ...result, links: [...result.links, ...rows] }
-    update(result)
+    signal.throwIfAborted()
+    batch.forEach((link, index) => checked.set(link.url, { ...link, ...checks[index] }))
+    update({ ...result, checked: [...checked.values()] }, { done: i + batch.length, total: pending.length })
   }
 }
