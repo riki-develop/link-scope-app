@@ -156,6 +156,17 @@ form {
   }
 }
 .hint { color: var(--muted); margin-top: 18px; font-size: 13px; }
+.retry-notice {
+  color: #845010;
+  background: #fff6e4;
+  margin-inline: auto;
+  max-width: 760px;
+  border-radius: 12px;
+  padding: 12px;
+  line-height: 1.8;
+  strong { display: block; }
+  span { font-variant-numeric: tabular-nums; }
+}
 .error-text { color: #b13136; }
 .compact {
   padding-top: 24px;

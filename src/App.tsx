@@ -1,7 +1,7 @@
 import { memo, type FormEvent, useRef, useState } from 'react'
 import { MAX_LINKS, PAGE_SIZE, type Scope, type CheckedLink, type LinkState, type ScanResponse } from './types'
 import { downloadCsv } from './lib/csv'
-import { checkLinks, extractPage, needsReview, type Action, type Progress } from './lib/scan'
+import { checkLinks, extractPage, MAX_SCAN_RETRIES, needsReview, type RetryStatus, type Action, type Progress } from './lib/scan'
 
 const labels: Record<LinkState, string> = {
   dead: 'リンク切れ',
@@ -127,6 +127,7 @@ export default function App() {
   const [result, setResult] = useState<ScanResponse | null>(null)
   const controller = useRef<AbortController | null>(null)
   const active = action !== null
+  const [retry, setRetry] = useState<RetryStatus | null>(null)
   const [error, setError] = useState('')
   const [stopped, setStopped] = useState(false)
   const help = useRef<HTMLDialogElement>(null)
@@ -145,7 +146,7 @@ export default function App() {
     if (!current) setResult(null)
     setError('')
     try {
-      const page = current ?? await extractPage(targetUrl.trim(), scope, request.signal)
+      const page = current ?? await extractPage(targetUrl.trim(), scope, request.signal, setRetry)
       request.signal.throwIfAborted()
       await checkLinks(page, mode, request.signal, (data, status) => {
         setResult(data)
@@ -187,7 +188,10 @@ export default function App() {
                 onClick={() => setScope(value)}>{scopes[value]}</button>)}
           </div>
           {error ? <p className="error-text" role="alert">{error}</p> :
-            <div className="hint" role="status">
+            retry ? <div className="hint retry-notice" role="status">
+              <strong>ブラウザの起動制限のため待機中です。</strong>
+              <span>{retry.seconds}秒後に自動で再試行します（{retry.attempt}/{MAX_SCAN_RETRIES}回目）</span>
+            </div> : <div className="hint" role="status">
               {active && !result ? 'ページを読み込み、リンクを探しています…' :
                 stopped && !result ? '読み込みを停止しました。' : `初回${PAGE_SIZE}件・追加検査で最大${max}件`}
             </div>}

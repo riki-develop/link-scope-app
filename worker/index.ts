@@ -1,11 +1,19 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { launch, type BrowserWorker } from '@cloudflare/playwright'
 import { BATCH_SIZE, type Scope } from '../src/types'
+import { browserLimitResponse } from './browserLimit'
 import { collectLinks } from './extract'
 import { checkLink, publicUrl } from './links'
 
 async function extract(binding: BrowserWorker, target: URL, scope: Scope) {
-  const browser = await launch(binding)
+  let browser
+  try {
+    browser = await launch(binding)
+  } catch (error) {
+    const limited = browserLimitResponse(error)
+    if (limited) return limited
+    throw error
+  }
   try {
     const page = await browser.newPage({ serviceWorkers: 'block' })
     await page.route('**/*', async route => {

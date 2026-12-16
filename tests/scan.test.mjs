@@ -9,6 +9,7 @@ const vite = await createServer({
 after(() => vite.close())
 const { extractPage, checkLinks, needsReview } = await vite.ssrLoadModule('/src/lib/scan.ts')
 const { readDocument, collectLinks } = await vite.ssrLoadModule('/worker/extract.ts')
+const { browserLimitResponse } = await vite.ssrLoadModule('/worker/browserLimit.ts')
 const source = 'https://example.com/'
 const links = Array.from({ length: 385 }, (_, n) => ({ url: source + n, type: 'internal', text: String(n) }))
 const signal = new AbortController().signal
@@ -91,4 +92,68 @@ test('内部・外部を絞ってから重複を除き、1000件の境界で警�
   assert.equal(all.links.length, 1000)
   assert.equal(all.truncated, true)
   assert.equal((await collectLinks(page, 'external')).links[0].url, 'https://example.org/one')
+})
+
+const launchError = message => new Error('Unable to create new browser: code: 429: message: ' + message)
+const limited = () => browserLimitResponse(launchError('Rate limit exceeded'))
+
+test('ブラウザ起動時の429だけを判別し、日次上限では待機しない', async t => {
+  assert.equal(browserLimitResponse(new Error('HTTP 429')), null)
+  assert.equal(browserLimitResponse(new Error('Unable to create new browser: code: 500')), null)
+  assert.equal(limited().status, 429)
+  assert.equal(limited().headers.get('Retry-After'), '21')
+  const fetch = t.mock.method(globalThis, 'fetch', () =>
+    browserLimitResponse(launchError('Browser time limit exceeded for today')))
+  await assert.rejects(extractPage(source, 'all', signal), /午前9時/)
+  assert.equal(fetch.mock.calls.length, 1)
+})
+
+test('残り秒数を更新し、待機後に同じ条件でスキャンを再試行する', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const fetch = t.mock.method(globalThis, 'fetch', () => Response.json({ links }))
+  fetch.mock.mockImplementationOnce(limited)
+  const started = Promise.withResolvers()
+  const ticks = []
+  const result = extractPage(source, 'external', signal, status => {
+    ticks.push(status)
+    started.resolve()
+  })
+  await started.promise
+  assert.deepEqual(ticks[0], { seconds: 21, attempt: 1 })
+  for (let i = 0; i < 20; i++) t.mock.timers.tick(1000)
+  assert.equal(ticks.at(-1).seconds, 1)
+  assert.equal(fetch.mock.calls.length, 1)
+  t.mock.timers.tick(1000)
+  assert.equal((await result).links.length, 385)
+  assert.equal(ticks.at(-1), null)
+  assert.equal(fetch.mock.calls.length, 2)
+  assert.equal(fetch.mock.calls[0].arguments[1].body, fetch.mock.calls[1].arguments[1].body)
+})
+
+test('待機中の停止でカウントダウンを消し、再送しない', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const fetch = t.mock.method(globalThis, 'fetch', limited)
+  const controller = new AbortController()
+  const ticks = []
+  await assert.rejects(extractPage(source, 'all', controller.signal, status => {
+    ticks.push(status)
+    if (status) controller.abort()
+  }), { name: 'AbortError' })
+  t.mock.timers.tick(60000)
+  assert.deepEqual(ticks, [{ seconds: 21, attempt: 1 }, null])
+  assert.equal(fetch.mock.calls.length, 1)
+})
+
+test('制限が続いても再試行を2回で打ち切る', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
+  const fetch = t.mock.method(globalThis, 'fetch', limited)
+  const attempts = []
+  await assert.rejects(extractPage(source, 'all', signal, status => {
+    if (status) {
+      attempts.push(status.attempt)
+      t.mock.timers.tick(21000)
+    }
+  }), /自動再試行を終了/)
+  assert.deepEqual(attempts, [1, 2])
+  assert.equal(fetch.mock.calls.length, 3)
 })

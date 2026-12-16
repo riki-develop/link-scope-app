@@ -2,6 +2,41 @@ import { BATCH_SIZE, PAGE_SIZE, type Scope, type CheckedLink, type CheckResult, 
 
 class TemporaryFailure extends Error {}
 class LoginRequired extends Error {}
+class BrowserRateLimit extends Error {
+  readonly seconds: number
+  constructor(message: string, seconds: number) {
+    super(message)
+    this.seconds = seconds
+  }
+}
+
+export const MAX_SCAN_RETRIES = 2
+export interface RetryStatus { seconds: number, attempt: number }
+type NotifyRetry = (status: RetryStatus | null) => void
+
+function wait(seconds: number, signal: AbortSignal, tick: (seconds: number) => void) {
+  signal.throwIfAborted()
+  return new Promise<void>((resolve, reject) => {
+    const deadline = Date.now() + seconds * 1000
+    let timer: ReturnType<typeof setTimeout>
+    function cancel() {
+      clearTimeout(timer)
+      reject(signal.reason)
+    }
+    function step() {
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) {
+        signal.removeEventListener('abort', cancel)
+        resolve()
+        return
+      }
+      timer = setTimeout(step, Math.min(remaining, 1000))
+      tick(Math.ceil(remaining / 1000))
+    }
+    signal.addEventListener('abort', cancel, { once: true })
+    step()
+  })
+}
 
 async function post<T>(path: string, body: object, timeout: number, signal: AbortSignal): Promise<T> {
   const timer = AbortSignal.timeout(timeout)
@@ -19,6 +54,13 @@ async function post<T>(path: string, body: object, timeout: number, signal: Abor
     const data = await response.json().catch(() => null)
     if (!response.ok || !data) {
       const message = data?.error || `検査サーバーから正しい応答を取得できませんでした（HTTP ${response.status}）。`
+      if (response.status === 429 && data?.code === 'BROWSER_RATE_LIMIT') {
+        const seconds = Number(response.headers.get('Retry-After'))
+        if (Number.isInteger(seconds) && seconds > 0 && seconds <= 60) {
+          throw new BrowserRateLimit(message, seconds)
+        }
+        throw new Error(message + '時間をおいて再度スキャンしてください。')
+      }
       if (response.status >= 500) throw new TemporaryFailure(message)
       throw new Error(message)
     }
@@ -37,18 +79,33 @@ export function needsReview(link: CheckedLink) {
   return link.state !== 'alive' && link.state !== 'redirect'
 }
 
-export async function extractPage(url: string, scope: Scope, signal: AbortSignal): Promise<ScanResponse> {
-  const extract = () => post<Extraction>('/api/scan', { url, scope }, 60000, signal)
-  let page: Extraction
-  try {
-    page = await extract()
-  } catch (error) {
-    if (!(error instanceof TemporaryFailure)) throw error
-    await new Promise(resolve => setTimeout(resolve, 1000))
+export async function extractPage(
+  url: string, scope: Scope, signal: AbortSignal, notify: NotifyRetry = () => {},
+): Promise<ScanResponse> {
+  let retriedFailure = false
+  for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted()
-    page = await extract()
+    try {
+      const page = await post<Extraction>('/api/scan', { url, scope }, 60000, signal)
+      return { ...page, source: url, scope, checked: [] }
+    } catch (error) {
+      if (error instanceof BrowserRateLimit) {
+        if (attempt >= MAX_SCAN_RETRIES) {
+          throw new Error(`${error.message}自動再試行を終了しました。${error.seconds}秒ほど待ってから再度スキャンしてください。`)
+        }
+        try {
+          await wait(error.seconds, signal, seconds => notify({ seconds, attempt: attempt + 1 }))
+        } finally {
+          notify(null)
+        }
+      } else if (error instanceof TemporaryFailure && !retriedFailure && attempt < MAX_SCAN_RETRIES) {
+        retriedFailure = true
+        await wait(1, signal, () => {})
+      } else {
+        throw error
+      }
+    }
   }
-  return { ...page, source: url, scope, checked: [] }
 }
 
 export type Action = 'next' | 'all' | 'retry'
